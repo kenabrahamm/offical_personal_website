@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Four Word Hunt</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&display=swap">
+<style>
+/* Layout: single centered column, 4x4 tile grid, solved groups stack as colored bars */
+:root{
+  --bg:#f7f6f2; --fg:#1d1c19; --muted:#6b6860; --tile:#e5e2d8; --tile-sel:#4a4740; --tile-sel-fg:#fff;
+  --g1:#f5d76e; --g2:#a7c96b; --g3:#9cc2e6; --g4:#c6a3d9; --gfg:#1d1c19;
+  --font:"Archivo",system-ui,-apple-system,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#17171a; --fg:#f1efe8; --muted:#a19e95; --tile:#2f2e33; --tile-sel:#e9e6dd; --tile-sel-fg:#17171a; color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17171a; --fg:#f1efe8; --muted:#a19e95; --tile:#2f2e33; --tile-sel:#e9e6dd; --tile-sel-fg:#17171a; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 40px}
+.wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-weight:900;font-size:1.6rem;margin:0;letter-spacing:-.01em;text-align:center}
+.sub{color:var(--muted);text-align:center;margin:0;font-size:.95rem}
+#board{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{aspect-ratio:1.25;max-width:100%;border:0;border-radius:8px;background:var(--tile);color:var(--fg);
+  font:700 clamp(.72rem,3.4vw,1rem) var(--font);text-transform:uppercase;cursor:pointer;padding:4px;
+  transition:transform .12s, background .12s;word-break:break-word}
+.tile:active{transform:scale(.95)}
+.tile.sel{background:var(--tile-sel);color:var(--tile-sel-fg)}
+.tile:focus-visible,button:focus-visible{outline:3px solid var(--g3);outline-offset:2px}
+.group{grid-column:1/-1;border-radius:8px;padding:14px 8px;text-align:center;color:var(--gfg);animation:pop .3s}
+.group b{display:block;font-weight:900;font-size:1.25rem;letter-spacing:.04em}
+.group span{font-size:.85rem;font-weight:500;text-transform:uppercase}
+@keyframes pop{from{transform:scale(.96)}to{transform:none}}
+.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.mist{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--tile-sel)}
+.dot.gone{background:var(--tile)}
+.ctrl{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.btn{font:700 .95rem var(--font);padding:12px 18px;border-radius:999px;border:1.5px solid var(--fg);background:transparent;color:var(--fg);cursor:pointer}
+.btn.primary{background:var(--fg);color:var(--bg)}
+.btn:disabled{opacity:.35;cursor:default}
+#toast{text-align:center;min-height:1.3em;font-weight:700}
+#reveal{text-align:center;display:flex;flex-direction:column;gap:10px}
+.words{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+.words div{font-weight:900;font-size:clamp(1.4rem,7vw,2.2rem);padding:6px 12px;border-radius:8px;color:var(--gfg)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head><body>
+
+<div class="wrap">
+  <h1>Four Word Hunt</h1>
+  <p class="sub">Make four groups of four. Each group hides a secret word.</p>
+  <div id="board"></div>
+  <div id="toast" aria-live="polite"></div>
+  <div class="mist" id="mist"></div>
+  <div class="ctrl" id="ctrl">
+    <button class="btn" id="shuffle">Shuffle</button>
+    <button class="btn" id="clear">Deselect all</button>
+    <button class="btn primary" id="submit" disabled>Submit</button>
+  </div>
+  <div id="lose" class="ctrl" hidden><button class="btn primary" id="retry">Try again</button></div>
+  <div id="reveal" hidden>
+    <p class="sub">Your next clue. Say it out loud:</p>
+    <div class="words" id="words"></div>
+    <div class="ctrl"><button class="btn" id="again">Play again</button></div>
+  </div>
+</div>
+
+<script>
+const GROUPS=[
+  {key:"POKE",hint:"___ + POKE or POKE + ___",items:["SLOW","COW","BOWL","FUN"],c:"--g1"},
+  {key:"KEY",hint:"___ + KEY or KEY + ___",items:["CHAIN","BOARD","HOLE","LIME"],c:"--g2"},
+  {key:"MAN",hint:"___ + MAN",items:["SNOW","SUPER","MAIL","SPIDER"],c:"--g3"},
+  {key:"GO",hint:"GO + ___",items:["FISH","KART","GETTER","AHEAD"],c:"--g4"}
+];
+let left,solved,sel,mistakes;
+const $=id=>document.getElementById(id);
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function start(){left=shuffle(GROUPS.flatMap(g=>g.items));solved=[];sel=[];mistakes=4;
+  $("reveal").hidden=true;$("lose").hidden=true;$("ctrl").hidden=false;$("mist").hidden=false;$("toast").textContent="";render()}
+function render(){
+  const b=$("board");b.innerHTML="";
+  solved.forEach(g=>{const d=document.createElement("div");d.className="group";d.style.background=`var(${g.c})`;
+    d.innerHTML=`<b>${g.key}</b><span>${g.items.join(", ")}</span>`;b.appendChild(d)});
+  left.forEach(w=>{const t=document.createElement("button");t.className="tile"+(sel.includes(w)?" sel":"");t.textContent=w;
+    t.onclick=()=>{if(sel.includes(w))sel=sel.filter(x=>x!==w);else if(sel.length<4)sel.push(w);render()};b.appendChild(t)});
+  $("mist").innerHTML="Mistakes left: "+[0,1,2,3].map(i=>`<span class="dot${i>=mistakes?" gone":""}"></span>`).join("");
+  $("submit").disabled=sel.length!==4;
+}
+$("shuffle").onclick=()=>{shuffle(left);render()};
+$("clear").onclick=()=>{sel=[];render()};
+$("submit").onclick=()=>{
+  const g=GROUPS.find(g=>sel.every(w=>g.items.includes(w)));
+  if(g){solved.push(g);left=left.filter(w=>!sel.includes(w));sel=[];$("toast").textContent="Nice!";render();if(solved.length===4)win();return}
+  const close=GROUPS.some(g=>sel.filter(w=>g.items.includes(w)).length===3);
+  mistakes--;$("toast").textContent=close?"One away…":"Not quite";
+  const b=$("board");b.classList.remove("shake");void b.offsetWidth;b.classList.add("shake");
+  if(mistakes<=0){render();$("toast").textContent="Out of guesses!";$("ctrl").hidden=true;$("mist").hidden=true;$("lose").hidden=false;document.querySelectorAll(".tile").forEach(t=>t.disabled=true)}
+  else render();
+};
+function win(){$("ctrl").hidden=true;$("mist").hidden=true;$("reveal").hidden=false;
+  $("words").innerHTML=GROUPS.map(g=>`<div style="background:var(${g.c})">${g.key}</div>`).join("")}
+$("again").onclick=start;
+$("retry").onclick=start;
+start();
+</script>
+</body></html>
